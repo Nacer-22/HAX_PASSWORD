@@ -411,6 +411,28 @@ body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;bac
   <button id="deleteAllSystemKeysBtn" class="btn-submit" type="button">حذف جميع مفاتيح النظام</button>
 
   <div class="divider"></div>
+  <div class="section-heading">🛡️ مركز الحماية والمراقبة · HAX SECURITY</div>
+  <div style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">
+    <button id="refreshSecurityBtn" class="btn-submit" type="button" style="flex:1">🔄 تحديث الفحص</button>
+    <button id="createSecurityBackupBtn" class="btn-submit" type="button" style="flex:1">💾 إنشاء نسخة مشفرة</button>
+  </div>
+  <div id="securityHealthStatus" class="msg-box" style="white-space:pre-wrap;line-height:1.9">سجّل الدخول لعرض حالة الحماية.</div>
+  <div id="securityStats" class="stats-box" style="margin-top:12px"></div>
+
+  <div class="divider"></div>
+  <div class="section-heading">📱 الأجهزة والمفاتيح المرتبطة</div>
+  <div class="table-wrap"><table class="admin-table"><thead><tr><th>المفتاح</th><th>المالك</th><th>الجهاز</th><th>Happ HWID</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody id="securityDevicesBody"><tr><td colspan="6">لا توجد بيانات بعد.</td></tr></tbody></table></div>
+
+  <div class="divider"></div>
+  <div class="section-heading">📋 سجل الأحداث الأمنية</div>
+  <div class="table-wrap"><table class="admin-table"><thead><tr><th>الحدث</th><th>الفاعل</th><th>التفاصيل الآمنة</th><th>الوقت</th></tr></thead><tbody id="securityEventsBody"><tr><td colspan="4">لا توجد أحداث بعد.</td></tr></tbody></table></div>
+
+  <div class="divider"></div>
+  <div class="section-heading">💾 النسخ الاحتياطية المشفرة</div>
+  <div class="msg-box">تُحفظ النسخ على وحدة Railway الدائمة، مشفرة، ويحتفظ النظام بآخر 30 نسخة. يلزم إعداد BACKUP_ENCRYPTION_KEY لتفعيلها.</div>
+  <div class="table-wrap"><table class="admin-table"><thead><tr><th>النسخة</th><th>النوع</th><th>الحجم</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="securityBackupsBody"><tr><td colspan="5">لا توجد نسخ بعد.</td></tr></tbody></table></div>
+
+  <div class="divider"></div>
 
   <div class="section-heading"><span class="hax-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg></span> تغيير كلمة سر الأدمن وطرد الجلسات</div>
 
