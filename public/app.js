@@ -124,18 +124,24 @@
         api("/api/admin/security/devices"),
         api("/api/admin/security/events?limit=50"),
         api("/api/admin/security/backup/list"),
-        api("/api/admin/security/health")
+        api("/api/admin/security/health"),
+        api("/api/security/attacks"),
+        api("/api/security/bans")
       ]);
       const overview = results[0], devices = results[1].devices || [];
       const events = results[2].events || [], backups = results[3].backups || [];
       const health = results[4];
+      const attacks = results[5].attacks || [], bans = results[6].bans || [];
       const stats = [
         ["المفاتيح", overview.keys],
         ["النشطة", overview.activeKeys],
         ["المنتهية", overview.expiredKeys],
         ["المحظورة", overview.bannedKeys],
         ["أجهزة Happ المرتبطة", overview.deviceBound],
-        ["محاولات مريبة آخر 24 ساعة", overview.recentFailedAttempts]
+        ["محاولات مريبة آخر 24 ساعة", overview.recentFailedAttempts],
+        ["سجل الهجمات", overview.attackEvents || attacks.length],
+        ["الهجمات الشديدة", overview.severeAttacks || 0],
+        ["عناوين IP المحظورة", overview.bannedIps || bans.length]
       ];
       $("securityStats").innerHTML = stats.map(item =>
         '<div class="stat-card"><div class="stat-num">' + escapeHtml(item[1]) +
@@ -177,6 +183,42 @@
           '</td><td>' + escapeHtml(bits.join(" · ") || "—") +
           '</td><td>' + escapeHtml(securityDate(e.at)) + '</td></tr>';
       }).join("") : '<tr><td colspan="4">لا توجد أحداث مسجلة بعد.</td></tr>';
+
+      const attackLabels = {
+        command_injection:"حقن أوامر", sql_injection:"حقن SQL", xss:"XSS",
+        path_traversal:"تجاوز المسارات", automated_scanner_probe:"فحص آلي/مسار حساس",
+        script_or_cli_access:"CLI / سكربت", authentication_attempt:"محاولة تسجيل دخول",
+        admin_login_failed:"فشل تسجيل دخول الإدارة"
+      };
+      const severityLabels = {critical:"حرجة",high:"عالية",medium:"متوسطة",low:"منخفضة",info:"معلومات"};
+      $("securityAttacksBody").innerHTML = attacks.length ? attacks.map(a => {
+        const device = [a.platform, a.deviceModel].filter(Boolean).join(" · ");
+        const ua = a.userAgent || "غير متاح";
+        const key = a.keySuffix ? "مفتاح ينتهي بـ ••••" + a.keySuffix : "لم يُرسل مفتاح";
+        const fingerprint = a.keyFingerprint ? "بصمة " + a.keyFingerprint : "";
+        const details = [
+          String(a.method || "GET") + " " + String(a.route || "/"),
+          "HTTP " + Number(a.statusCode || 0),
+          a.attemptedUsername ? "اسم مستخدم مدخل: " + a.attemptedUsername : "",
+          key, fingerprint
+        ].filter(Boolean).join("<br>");
+        return '<tr><td><b>' + escapeHtml(attackLabels[a.category] || a.category || "غير معروف") +
+          '</b><br><small>' + escapeHtml(severityLabels[a.severity] || a.severity || "") +
+          '</small><br><small>' + escapeHtml(a.source || "") + ' · ' + escapeHtml(a.clientType || "") +
+          '</small></td><td style="word-break:break-all">' + escapeHtml(a.ip || "—") + '</td><td style="word-break:break-word">' +
+          escapeHtml(details).replace(/&lt;br&gt;/g,"<br>") + '</td><td style="word-break:break-word">' +
+          escapeHtml(device) + '<br><small>' + escapeHtml(ua) + '</small></td><td>' +
+          escapeHtml(securityDate(a.at)) + (a.autoBanned ? '<br><small style="color:#ff7180">حُظر تلقائياً</small>' : '') +
+          '</td><td>' + (a.banned ? '<span style="color:#ff7180">محظور</span>' :
+          '<button class="mini-danger" data-security-act="banip" data-id="' + escapeHtml(a.ip || "") + '">حظر IP</button>') +
+          '</td></tr>';
+      }).join("") : '<tr><td colspan="6">لا توجد محاولات مسجلة حتى الآن.</td></tr>';
+      $("securityBansBody").innerHTML = bans.length ? bans.map(b =>
+        '<tr><td style="word-break:break-all">' + escapeHtml(b.ip || "—") +
+        '</td><td>' + escapeHtml(b.reason || "—") + '</td><td>' + escapeHtml(b.source || b.type || "يدوي") +
+        '</td><td>' + escapeHtml(b.expiresAt ? securityDate(b.expiresAt) : "دائم") +
+        '</td><td><button class="mini-action" data-security-act="unban" data-id="' + escapeHtml(b.id) + '">رفع الحظر</button></td></tr>'
+      ).join("") : '<tr><td colspan="5">لا توجد عناوين محظورة.</td></tr>';
       $("securityBackupsBody").innerHTML = backups.length ? backups.map(b =>
         '<tr><td style="word-break:break-all">' + escapeHtml(b.id) +
         '</td><td>' + escapeHtml(b.kind) + '</td><td>' + escapeHtml(securityBytes(b.sizeBytes)) +
@@ -201,6 +243,21 @@
   }
   async function securityAction(action, id) {
     try {
+      if (action === "banip") {
+        if (!id || !confirm("حظر عنوان IP " + id + " من الموقع ولوحات الإدارة؟")) return;
+        const reason = prompt("سبب الحظر:", "نشاط أمني مشبوه") || "حظر إداري";
+        await api("/api/security/ban", { method:"POST", body:JSON.stringify({ ip:id, reason }) });
+        showMsg("تم حظر عنوان IP.", "var(--success-green)");
+        await loadSecurityData();
+        return;
+      }
+      if (action === "unban") {
+        if (!confirm("رفع الحظر عن هذا العنوان؟")) return;
+        await api("/api/security/bans/" + encodeURIComponent(id), { method:"DELETE" });
+        showMsg("تم رفع الحظر.", "var(--success-green)");
+        await loadSecurityData();
+        return;
+      }
       if (action === "unlink") {
         if (!confirm("سيتم إلغاء ربط الجهاز وإبطال رابط Happ القديم لهذا المفتاح. هل تريد المتابعة؟")) return;
         const result = await api("/api/admin/security/keys/" + encodeURIComponent(id) + "/unlink", { method: "POST" });
@@ -439,6 +496,22 @@
   $("deleteAllSystemKeysBtn").addEventListener("click", deleteAllKeys);
   $("refreshSecurityBtn").addEventListener("click", loadSecurityData);
   $("createSecurityBackupBtn").addEventListener("click", createSecurityBackup);
+  $("refreshAttackLogsBtn").addEventListener("click", loadSecurityData);
+  $("securityManualBanBtn").addEventListener("click", async () => {
+    const ip = $("securityManualBanIp").value.trim();
+    const reason = $("securityManualBanReason").value.trim() || "حظر إداري";
+    if (!ip) { showMsg("أدخل عنوان IP أولاً.", "var(--danger-red)"); return; }
+    if (!confirm("تأكيد حظر " + ip + " من الموقع ولوحات الإدارة؟")) return;
+    try {
+      await api("/api/security/ban", { method:"POST", body:JSON.stringify({ip,reason}) });
+      $("securityManualBanIp").value = "";
+      $("securityManualBanReason").value = "";
+      showMsg("تم حظر عنوان IP.", "var(--success-green)");
+      await loadSecurityData();
+    } catch(error) {
+      showMsg("تعذر الحظر: " + error.message, "var(--danger-red)");
+    }
+  });
 
   $("selectAllResellers").addEventListener("change", e => document.querySelectorAll(".reseller-cb").forEach(cb => cb.checked=e.target.checked));
   document.addEventListener("click", event => {
