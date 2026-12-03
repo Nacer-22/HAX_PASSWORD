@@ -18,6 +18,8 @@ const PORT = Number(process.env.PORT || 3000);
 const JWT_SECRET = process.env.JWT_SECRET || "";
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "admin.json");
 const PUBLIC_DIR = path.join(__dirname, "public");
+const HAX_SECURITY_API_URL = String(process.env.HAX_SECURITY_API_URL || "https://haxreseller-production.up.railway.app").replace(/\\/+$/, "");
+const HAX_SITE_PROXY_SECRET = process.env.HAX_SITE_PROXY_SECRET || "";
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "").split(",").map(v => v.trim()).filter(Boolean);
 
 if (JWT_SECRET.length < 48) {
@@ -126,6 +128,127 @@ async function requireAdmin(req, res, next) {
   }
 }
 
+
+function adminClientIp(req) {
+  const raw = String(req.ip || req.socket?.remoteAddress || "").trim();
+  return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
+}
+
+async function securityBackendCall(method, path, req, body) {
+  if (HAX_SITE_PROXY_SECRET.length < 48) throw new Error("Security bridge is not configured.");
+  const ip = adminClientIp(req);
+  const headers = {
+    "Accept": "application/json",
+    "X-Hax-Proxy-Secret": HAX_SITE_PROXY_SECRET,
+    "X-Hax-Client-IP": ip,
+    "X-Hax-Site-Path": String(req.originalUrl || req.path || "/").slice(0, 300),
+    "X-Hax-Client-UA": String(req.get("user-agent") || "").slice(0, 240),
+    "X-Hax-Visitor-ID": String(req.get("cookie") || "").match(/(?:^|;\s*)hax_site_visitor=([A-Za-z0-9_-]{16,128})/)?.[1] || ""
+  };
+  const platform = String(req.get("sec-ch-ua-platform") || "").slice(0, 60);
+  const model = String(req.get("sec-ch-ua-model") || "").slice(0, 80);
+  if (platform) headers["X-Hax-Client-Platform"] = platform;
+  if (model) headers["X-Hax-Client-Model"] = model;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(HAX_SECURITY_API_URL + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store", signal: AbortSignal.timeout(8000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || ("Security API HTTP " + response.status));
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
+function detectAdminAttack(req) {
+  const route = String(req.originalUrl || req.path || "/").slice(0, 1600);
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const searchable = (route + " " + JSON.stringify(body).slice(0, 5000)).toLowerCase();
+  const ua = String(req.get("user-agent") || "");
+  const indicators = [];
+  let category = "";
+  let severity = "info";
+  const signatures = [
+    ["command_injection", /(?:;|&&|\|\|)\s*(?:bash|sh|cmd|powershell|curl|wget|nc|netcat|python|perl|php)\b|(?:bash|sh)\s+-c|powershell\s+-enc|mkfifo|\/etc\/passwd|\/bin\/(?:bash|sh)/i],
+    ["sql_injection", /union\s+(?:all\s+)?select|information_schema|sleep\s*\(|benchmark\s*\(|or\s+1\s*=\s*1|drop\s+table|insert\s+into/i],
+    ["xss", /<\s*script|javascript\s*:|onerror\s*=|onload\s*=|<\s*svg|document\.cookie|alert\s*\(/i],
+    ["path_traversal", /(?:\.\.\/|\.\.\\|%2e%2e(?:%2f|%5c)|%252e%252e)|\/etc\/passwd|\\windows\\win\.ini/i]
+  ];
+  for (const [name, pattern] of signatures) {
+    if (pattern.test(searchable)) { category = name; severity = "critical"; indicators.push(name); }
+  }
+  if (!category && /(?:^|\/)\.(?:env|git|svn)|wp-login|wp-admin|xmlrpc\.php|phpmyadmin|adminer|actuator|server-status|vendor\/phpunit|cgi-bin|\.aws|\.ssh/i.test(route)) {
+    category = "automated_scanner_probe"; severity = "high"; indicators.push("known_sensitive_path_probe");
+  }
+  const clientType = /(?:curl|wget|python-requests|go-http-client|node-fetch|sqlmap|nikto|nmap|masscan|zgrab|gobuster|dirbuster|ffuf|nuclei|wpscan|acunetix|nessus|metasploit|termux)/i.test(ua)
+    ? "cli_or_automation" : "browser_or_unknown";
+  if (!category && clientType === "cli_or_automation" && /\/api\/auth\/login/.test(route)) {
+    category = "script_or_cli_access"; severity = "medium"; indicators.push("cli_automation_user_agent");
+  }
+  const code = String(body.code || body.key || "").replace(/\s/g, "");
+  return category ? {
+    category, severity, indicators, clientType,
+    keySuffix: code ? code.replace(/[^A-Za-z0-9]/g, "").slice(-4).toUpperCase() : "",
+    keyFingerprint: code ? require("crypto").createHash("sha256").update(code).digest("hex").slice(0, 20) : "",
+    attemptedUsername: String(body.username || "").replace(/[<>\u0000-\u001f]/g, "").slice(0, 80)
+  } : null;
+}
+
+async function reportAdminAttack(req, detection, statusCode) {
+  const payload = {
+    category: detection.category, severity: detection.severity,
+    indicators: detection.indicators, clientType: detection.clientType,
+    method: String(req.method || "GET"),
+    route: String(req.originalUrl || req.path || "/").slice(0, 180),
+    statusCode: Number(statusCode || 0),
+    userAgent: String(req.get("user-agent") || "").slice(0, 240),
+    platform: String(req.get("sec-ch-ua-platform") || "").slice(0, 60),
+    deviceModel: String(req.get("sec-ch-ua-model") || "").slice(0, 80),
+    origin: String(req.get("origin") || "").slice(0, 180),
+    referrer: String(req.get("referer") || "").slice(0, 240),
+    keySuffix: detection.keySuffix || "",
+    keyFingerprint: detection.keyFingerprint || "",
+    attemptedUsername: detection.attemptedUsername || ""
+  };
+  await securityBackendCall("POST", "/api/private/security/report", req, payload);
+}
+
+app.use(async (req, res, next) => {
+  if (req.path === "/health") return next();
+  try {
+    const access = await securityBackendCall("GET", "/api/private/security/access", req);
+    if (access.blocked || access.allowed === false) {
+      res.setHeader("Cache-Control", "no-store");
+      if (req.path.startsWith("/api/")) {
+        return res.status(403).json({ error: "تم حظر الوصول إلى لوحة الإدارة بسبب نشاط أمني." });
+      }
+      return res.status(403).type("html").send("<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>HAX · Access blocked</title><body style='margin:0;background:#07080b;color:#fff;font:16px Arial;min-height:100vh;display:grid;place-items:center'><main style='max-width:560px;margin:24px;padding:32px;border:1px solid #7d1829;border-radius:18px;background:#111318;text-align:center'><h1 style='color:#ff475f'>تم حظر الوصول</h1><p>تم إيقاف هذا الاتصال بسبب نشاط أمني غير مسموح.</p><small style='color:#aaa'>HAX_NON_ROOT Security</small></main></body></html>");
+    }
+    let detection = detectAdminAttack(req);
+    res.once("finish", () => {
+      const failedLogin = req.path === "/api/auth/login" && res.statusCode >= 400;
+      const event = failedLogin ? {
+        category: "admin_login_failed", severity: "low", indicators: ["invalid_admin_credentials"],
+        clientType: /(?:curl|wget|python-requests|go-http-client|sqlmap|nikto|nmap|termux)/i.test(String(req.get("user-agent") || "")) ? "cli_or_automation" : "browser_or_unknown",
+        keySuffix: "", keyFingerprint: "",
+        attemptedUsername: String(req.body?.username || "").replace(/[<>\u0000-\u001f]/g, "").slice(0, 80)
+      } : detection;
+      if (event) reportAdminAttack(req, event, res.statusCode).catch(error => {
+        console.warn("[HAX_ADMIN_SECURITY] " + error.message);
+      });
+    });
+    next();
+  } catch (error) {
+    // Fail closed: this admin panel must not be served if the central ban check cannot run.
+    console.warn("[HAX_ADMIN_SECURITY_GATE] " + error.message);
+    return res.status(503).type("text/plain").send("HAX security service temporarily unavailable.");
+  }
+});
+
 app.get("/health", (_req, res) => res.json({ ok: true, service: "HAX_PASSWORD" }));
 
 app.post("/api/auth/login", loginLimiter, async (req, res) => {
@@ -141,6 +264,45 @@ app.post("/api/auth/login", loginLimiter, async (req, res) => {
   } catch (error) {
     console.error("Login error:", error.message);
     return res.status(500).json({ error: "تعذر إكمال تسجيل الدخول." });
+  }
+});
+
+
+app.get("/api/security/attacks", requireAdmin, async (req, res) => {
+  try {
+    const data = await securityBackendCall("GET", "/api/private/security/attacks", req);
+    res.json(data);
+  } catch (error) {
+    res.status(503).json({ error: "تعذر تحميل سجل الهجمات: " + error.message });
+  }
+});
+
+app.get("/api/security/bans", requireAdmin, async (req, res) => {
+  try {
+    const data = await securityBackendCall("GET", "/api/private/security/bans", req);
+    res.json(data);
+  } catch (error) {
+    res.status(503).json({ error: "تعذر تحميل قائمة الحظر: " + error.message });
+  }
+});
+
+app.post("/api/security/ban", requireAdmin, async (req, res) => {
+  try {
+    const ip = String(req.body?.ip || "").trim();
+    const reason = String(req.body?.reason || "حظر من لوحة الإدارة").slice(0, 180);
+    const data = await securityBackendCall("POST", "/api/private/security/ban", req, { ip, reason });
+    res.json(data);
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message });
+  }
+});
+
+app.delete("/api/security/bans/:id", requireAdmin, async (req, res) => {
+  try {
+    const data = await securityBackendCall("DELETE", "/api/private/security/bans/" + encodeURIComponent(req.params.id), req);
+    res.json(data);
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message });
   }
 });
 
