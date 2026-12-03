@@ -399,7 +399,7 @@ body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;bac
   <div class="section-heading"><span class="hax-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 2 2-3 3-2-2-2 2"/></svg></span> إنشاء مفاتيح من الإدارة</div>
   <div class="input-group"><input id="adminKeyDurationAmount" class="input-field" type="number" min="1" max="31536000" value="1" inputmode="numeric" placeholder="مدة المفتاح"></div>
   <div class="input-group"><select id="adminKeyDurationUnit" class="input-field"><option value="1000">ثوانٍ</option><option value="60000" selected>دقائق</option><option value="3600000">ساعات</option><option value="86400000">أيام</option></select></div>
-  <div class="input-group"><select id="adminKeyDevices" class="input-field"><option value="1">جهاز واحد</option><option value="2">جهازان</option><option value="3">3 أجهزة</option><option value="5">5 أجهزة</option></select></div>
+  <div class="input-group"><select id="adminKeyDevices" class="input-field" aria-label="جهاز واحد فقط"><option value="1" selected>جهاز واحد فقط · DEVICE LOCK</option></select></div>
   <div class="input-group"><input id="adminKeyQuantity" class="input-field" type="number" min="1" max="50" value="1" placeholder="الكمية"></div>
   <button id="adminGenerateKeysBtn" class="btn-submit" type="button">إنشاء المفاتيح</button>
   <div id="adminGeneratedKeys" class="msg-box" style="white-space:pre-wrap;word-break:break-word"></div>
