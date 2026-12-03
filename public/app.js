@@ -79,6 +79,168 @@
       return '<tr><td style="word-break:break-all">'+escapeHtml(k.code)+'<br><small style="color:#ff7180">الأجهزة: '+models+'</small></td><td>'+escapeHtml(k.resellerLabel||"الإدارة")+'</td><td>'+statusText+'</td><td>'+Number(k.usedDevices||0)+' / '+Number(k.devices||1)+'</td><td><button class="mini-action" data-admin-act="togglekey" data-id="'+k.id+'" data-active="'+(!active)+'">'+(active?'إيقاف':'تفعيل')+'</button><button class="mini-action" data-admin-act="resetkey" data-id="'+k.id+'">تصفير الأجهزة</button><button class="mini-danger" data-admin-act="delkey" data-id="'+k.id+'">حذف</button></td></tr>';
     }).join("") : '<tr><td colspan="5">لا توجد مفاتيح.</td></tr>';
   }
+  const securityEventLabels = {
+    admin_login_success: "دخول المدير",
+    admin_login_failed: "فشل دخول المدير",
+    reseller_login_success: "دخول موزع",
+    reseller_login_failed: "فشل دخول موزع",
+    key_created: "إنشاء مفتاح",
+    key_activated: "تفعيل مفتاح",
+    key_disabled: "إيقاف مفتاح",
+    key_enabled: "إعادة تفعيل مفتاح",
+    key_deleted: "حذف مفتاح",
+    key_device_unlinked: "إلغاء ربط جهاز",
+    key_expired: "انتهاء مفتاح",
+    happ_hwid_bound: "ربط Happ",
+    happ_hwid_mismatch: "محاولة مشاركة اشتراك",
+    key_locked_another_device: "محاولة جهاز آخر",
+    subscription_distribution_banned: "حظر بسبب التوزيع",
+    invalid_key_attempt: "محاولة مفتاح غير صالح",
+    reseller_created: "إنشاء موزع",
+    reseller_deleted: "حذف موزع",
+    reseller_balance_changed: "تغيير رصيد",
+    maintenance_changed: "تغيير الصيانة",
+    manual_backup_created: "نسخة احتياطية",
+    backup_restored: "استعادة نسخة"
+  };
+  function securityDate(value) {
+    if (!value) return "—";
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("ar-DZ");
+  }
+  function securityBytes(value) {
+    const n = Number(value || 0);
+    if (!n) return "0 B";
+    const units = ["B", "KB", "MB", "GB"];
+    const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+    return (n / Math.pow(1024, i)).toFixed(i ? 1 : 0) + " " + units[i];
+  }
+  async function loadSecurityData() {
+    const status = $("securityHealthStatus");
+    status.textContent = "جارٍ فحص الحماية والنسخ الاحتياطي...";
+    try {
+      const results = await Promise.all([
+        api("/api/admin/security/overview"),
+        api("/api/admin/security/devices"),
+        api("/api/admin/security/events?limit=50"),
+        api("/api/admin/security/backup/list"),
+        api("/api/admin/security/health")
+      ]);
+      const overview = results[0], devices = results[1].devices || [];
+      const events = results[2].events || [], backups = results[3].backups || [];
+      const health = results[4];
+      const stats = [
+        ["المفاتيح", overview.keys],
+        ["النشطة", overview.activeKeys],
+        ["المنتهية", overview.expiredKeys],
+        ["المحظورة", overview.bannedKeys],
+        ["أجهزة Happ المرتبطة", overview.deviceBound],
+        ["محاولات مريبة آخر 24 ساعة", overview.recentFailedAttempts]
+      ];
+      $("securityStats").innerHTML = stats.map(item =>
+        '<div class="stat-card"><div class="stat-num">' + escapeHtml(item[1]) +
+        '</div><div class="stat-lbl">' + escapeHtml(item[0]) + '</div></div>'
+      ).join("");
+      const healthLines = [
+        "حالة API: " + (health.api === "online" ? "متصل ✅" : "غير متاح ❌"),
+        "وحدة تخزين البيانات: " + (health.dataVolumeWritable ? "تعمل ✅" : "تحتاج فحصاً ❌"),
+        "ملف البيانات: " + (health.dataFileReadable ? "مقروء ✅" : "غير مقروء ❌"),
+        "تنبيهات Telegram: " + (health.telegramConfigured ? "مهيأة ✅" : "غير مهيأة ⚠️"),
+        "تشفير النسخ: " + (health.backupConfigured ? "مفعّل ✅" : "غير مفعّل ⚠️"),
+        "عدد النسخ: " + Number(health.backupCount || 0) + " / 30",
+        "آخر فحص: " + securityDate(health.checkedAt)
+      ];
+      status.textContent = healthLines.join("\n");
+      $("securityDevicesBody").innerHTML = devices.length ? devices.map(d => {
+        const statusLabel = d.distributionBanned ? "محظور" : ({
+          ACTIVE:"نشط", NOT_STARTED:"لم يبدأ", EXPIRED:"منتهي", STOPPED:"موقوف", BANNED:"محظور"
+        }[d.status] || d.status || "غير معروف");
+        const device = d.deviceModel ? escapeHtml(d.deviceModel) + (d.platform ? "<br><small>" + escapeHtml(d.platform) + "</small>" : "") : "لم يُفعّل";
+        const bound = d.happHwidBound ? "مرتبط ✅<br><small>" + escapeHtml(securityDate(d.happHwidBoundAt)) + "</small>" : "لم يُربط بعد";
+        const detail = d.distributionAttemptAt ? '<br><small style="color:#ff7180">محاولة: '+escapeHtml(securityDate(d.distributionAttemptAt))+'</small>' : "";
+        return '<tr><td>****' + escapeHtml(d.keySuffix) + '</td><td>' + escapeHtml(d.resellerLabel) +
+          '</td><td>' + device + '</td><td>' + bound + detail + '</td><td>' + escapeHtml(statusLabel) +
+          '</td><td><button class="mini-action" data-security-act="unlink" data-id="' + escapeHtml(d.id) + '">إلغاء الربط</button></td></tr>';
+      }).join("") : '<tr><td colspan="6">لا توجد مفاتيح.</td></tr>';
+      $("securityEventsBody").innerHTML = events.length ? events.map(e => {
+        const meta = e.metadata || {};
+        const bits = [];
+        if (meta.keySuffix) bits.push("مفتاح ****" + meta.keySuffix);
+        if (meta.reason) bits.push(meta.reason);
+        if (meta.count !== undefined) bits.push("عدد: " + meta.count);
+        if (meta.amount !== undefined) bits.push("قيمة: " + meta.amount);
+        if (meta.deviceModel) bits.push(meta.deviceModel);
+        return '<tr><td>' + escapeHtml(securityEventLabels[e.eventType] || e.eventType) +
+          '</td><td>' + escapeHtml(e.actorRole || "system") +
+          '</td><td>' + escapeHtml(bits.join(" · ") || "—") +
+          '</td><td>' + escapeHtml(securityDate(e.at)) + '</td></tr>';
+      }).join("") : '<tr><td colspan="4">لا توجد أحداث مسجلة بعد.</td></tr>';
+      $("securityBackupsBody").innerHTML = backups.length ? backups.map(b =>
+        '<tr><td style="word-break:break-all">' + escapeHtml(b.id) +
+        '</td><td>' + escapeHtml(b.kind) + '</td><td>' + escapeHtml(securityBytes(b.sizeBytes)) +
+        '</td><td>' + escapeHtml(securityDate(b.createdAt)) +
+        '</td><td><button class="mini-action" data-security-act="download" data-id="' + escapeHtml(b.id) + '">تنزيل</button>' +
+        '<button class="mini-danger" data-security-act="restore" data-id="' + escapeHtml(b.id) + '">استعادة</button></td></tr>'
+      ).join("") : '<tr><td colspan="5">لا توجد نسخ مشفرة بعد.</td></tr>';
+    } catch (error) {
+      status.textContent = "تعذر تحميل مركز الحماية: " + error.message;
+      showMsg("فشل تحديث مركز الحماية: " + error.message, "var(--danger-red)");
+    }
+  }
+  async function createSecurityBackup() {
+    if (!confirm("إنشاء نسخة احتياطية مشفرة الآن؟")) return;
+    try {
+      const data = await api("/api/admin/security/backup", { method: "POST" });
+      showMsg("تم إنشاء النسخة المشفرة: " + data.backup.id, "var(--success-green)");
+      await loadSecurityData();
+    } catch (error) {
+      showMsg("تعذر إنشاء النسخة: " + error.message, "var(--danger-red)");
+    }
+  }
+  async function securityAction(action, id) {
+    try {
+      if (action === "unlink") {
+        if (!confirm("سيتم إلغاء ربط الجهاز وإبطال رابط Happ القديم لهذا المفتاح. هل تريد المتابعة؟")) return;
+        const result = await api("/api/admin/security/keys/" + encodeURIComponent(id) + "/unlink", { method: "POST" });
+        showMsg(result.message || "تم إلغاء الربط.", "var(--success-green)");
+        await loadAdminData();
+        await loadSecurityData();
+        return;
+      }
+      if (action === "download") {
+        const response = await fetch(apiBase + "/api/admin/security/backup/" + encodeURIComponent(id) + "/download", {
+          headers: { Authorization: "Bearer " + adminToken },
+          cache: "no-store"
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || "تعذر تنزيل النسخة.");
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = id;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        return;
+      }
+      if (action === "restore") {
+        const phrase = prompt("تحذير: الاستعادة تستبدل بيانات المفاتيح الحالية. اكتب RESTORE للمتابعة:");
+        if (phrase !== "RESTORE") return;
+        const result = await api("/api/admin/security/backup/" + encodeURIComponent(id) + "/restore", {
+          method: "POST", body: JSON.stringify({ confirm: "RESTORE" })
+        });
+        showMsg("تمت الاستعادة. نسخة الأمان قبل الاستعادة: " + result.safetyBackup, "var(--success-green)");
+        await loadAdminData();
+        await loadSecurityData();
+      }
+    } catch (error) {
+      showMsg("تعذر تنفيذ الإجراء: " + error.message, "var(--danger-red)");
+    }
+  }
   function escapeHtml(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   }
@@ -144,6 +306,7 @@
 
   async function loadMasterControl() {
     await loadAdminData();
+    await loadSecurityData();
   }
   async function toggleMaintenanceState(type) {
     const input = $(type === "client" ? "maintClientToggle" : "maintResellerToggle");
@@ -272,8 +435,16 @@
   });
   $("deleteSelectedResellersBtn").addEventListener("click", deleteSelectedResellers);
   $("deleteAllSystemKeysBtn").addEventListener("click", deleteAllKeys);
+  $("refreshSecurityBtn").addEventListener("click", loadSecurityData);
+  $("createSecurityBackupBtn").addEventListener("click", createSecurityBackup);
+
   $("selectAllResellers").addEventListener("change", e => document.querySelectorAll(".reseller-cb").forEach(cb => cb.checked=e.target.checked));
   document.addEventListener("click", event => {
+    const securityEl = event.target.closest("[data-security-act]");
+    if (securityEl) {
+      securityAction(securityEl.dataset.securityAct, securityEl.dataset.id);
+      return;
+    }
     const el=event.target.closest("[data-admin-act]");
     if(el) adminAction(el.dataset.adminAct,el.dataset.id,el);
   });
