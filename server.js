@@ -50,6 +50,9 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "12kb", strict: true }));
 
+// Railway health probe must be independent of the central security bridge.
+app.get("/health", (_req, res) => res.json({ ok: true, service: "HAX_PASSWORD" }));
+
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 120,
@@ -218,7 +221,7 @@ async function reportAdminAttack(req, detection, statusCode) {
 }
 
 app.use(async (req, res, next) => {
-  if (req.path === "/health") return next();
+  if (req.path === "/health" || req.path === "/health/") return next();
   try {
     const access = await securityBackendCall("GET", "/api/private/security/access", req);
     if (access.blocked || access.allowed === false) {
@@ -255,7 +258,7 @@ app.use(async (req, res, next) => {
   }
 });
 
-app.get("/health", (_req, res) => res.json({ ok: true, service: "HAX_PASSWORD" }));
+
 
 app.post("/api/auth/login", loginLimiter, async (req, res) => {
   const username = String(req.body?.username || "");
