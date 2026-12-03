@@ -141,7 +141,7 @@ async function securityBackendCall(method, path, req, body) {
     "Accept": "application/json",
     "X-Hax-Proxy-Secret": HAX_SITE_PROXY_SECRET,
     "X-Hax-Client-IP": ip,
-    "X-Hax-Site-Path": String(req.originalUrl || req.path || "/").slice(0, 300),
+    "X-Hax-Site-Path": (path === "/api/private/security/report" ? "/api/private/security/report" : String(req.originalUrl || req.path || "/")).slice(0, 300),
     "X-Hax-Client-UA": String(req.get("user-agent") || "").slice(0, 240),
     "X-Hax-Visitor-ID": String(req.get("cookie") || "").match(/(?:^|;\s*)hax_site_visitor=([A-Za-z0-9_-]{16,128})/)?.[1] || ""
   };
@@ -243,7 +243,13 @@ app.use(async (req, res, next) => {
     });
     next();
   } catch (error) {
-    // Fail closed: this admin panel must not be served if the central ban check cannot run.
+    if (error.status === 403) {
+      res.setHeader("Cache-Control", "no-store");
+      if (req.path.startsWith("/api/")) {
+        return res.status(403).json({ error: "تم حظر الوصول إلى لوحة الإدارة بسبب نشاط أمني." });
+      }
+      return res.status(403).type("html").send("<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>HAX · Access blocked</title><body style='margin:0;background:#07080b;color:#fff;font:16px Arial;min-height:100vh;display:grid;place-items:center'><main style='max-width:560px;margin:24px;padding:32px;border:1px solid #7d1829;border-radius:18px;background:#111318;text-align:center'><h1 style='color:#ff475f'>تم حظر الوصول</h1><p>تم إيقاف هذا الاتصال بسبب نشاط أمني غير مسموح.</p><small style='color:#aaa'>HAX_NON_ROOT Security</small></main></body></html>");
+    }
     console.warn("[HAX_ADMIN_SECURITY_GATE] " + error.message);
     return res.status(503).type("text/plain").send("HAX security service temporarily unavailable.");
   }
