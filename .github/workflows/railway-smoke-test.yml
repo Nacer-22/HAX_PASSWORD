@@ -1,0 +1,55 @@
+name: HAX Password Railway Smoke Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server.js"
+      - "package.json"
+      - ".github/workflows/railway-smoke-test.yml"
+  workflow_dispatch:
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check JavaScript syntax
+        run: node --check server.js
+      - name: Start app and verify health endpoint
+        env:
+          PORT: "8080"
+          NODE_ENV: test
+          JWT_SECRET: "ci-only-test-secret-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+          ALLOWED_ORIGINS: "https://haxpassword-production.up.railway.app"
+          DATA_FILE: "/tmp/hax-password-smoke/admin.json"
+          BOOTSTRAP_ADMIN_USERNAME: "ci-smoke-user"
+          BOOTSTRAP_ADMIN_PASSWORD: "CiSmoke-Only-Password-2026!"
+          HAX_SECURITY_API_URL: "https://haxreseller-production.up.railway.app"
+          HAX_SITE_PROXY_SECRET: "ci-only-test-secret-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        run: |
+          mkdir -p /tmp/hax-password-smoke
+          npm start > /tmp/hax-password-smoke.log 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/health; then
+              echo
+              echo "Health endpoint responded successfully."
+              exit 0
+            fi
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "Application exited before becoming healthy."
+              cat /tmp/hax-password-smoke.log
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "Health endpoint did not respond within 30 seconds."
+          cat /tmp/hax-password-smoke.log
+          exit 1
