@@ -386,6 +386,6 @@ async function start() {
       createdAt: new Date().toISOString()
     }, null, 2), { encoding: "utf8", mode: 0o600 });
   }
-  app.listen(PORT, () => console.log("HAX_PASSWORD listening on port " + PORT));
+  app.listen(PORT, "0.0.0.0", () => console.log("HAX_PASSWORD listening on port " + PORT));
 }
 start().catch(error => { console.error("Startup failed:", error); process.exit(1); });
