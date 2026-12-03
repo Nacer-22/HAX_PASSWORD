@@ -156,10 +156,12 @@
           ACTIVE:"نشط", NOT_STARTED:"لم يبدأ", EXPIRED:"منتهي", STOPPED:"موقوف", BANNED:"محظور"
         }[d.status] || d.status || "غير معروف");
         const device = d.deviceModel ? escapeHtml(d.deviceModel) + (d.platform ? "<br><small>" + escapeHtml(d.platform) + "</small>" : "") : "لم يُفعّل";
+        const lastSeen = d.lastHappSeenAt || d.lastSeenAt;
+        const lastSeenHtml = lastSeen ? "<br><small>آخر اتصال: " + escapeHtml(securityDate(lastSeen)) + "</small>" : "";
         const bound = d.happHwidBound ? "مرتبط ✅<br><small>" + escapeHtml(securityDate(d.happHwidBoundAt)) + "</small>" : "لم يُربط بعد";
         const detail = d.distributionAttemptAt ? '<br><small style="color:#ff7180">محاولة: '+escapeHtml(securityDate(d.distributionAttemptAt))+'</small>' : "";
         return '<tr><td>****' + escapeHtml(d.keySuffix) + '</td><td>' + escapeHtml(d.resellerLabel) +
-          '</td><td>' + device + '</td><td>' + bound + detail + '</td><td>' + escapeHtml(statusLabel) +
+          '</td><td>' + device + lastSeenHtml + '</td><td>' + bound + detail + '</td><td>' + escapeHtml(statusLabel) +
           '</td><td><button class="mini-action" data-security-act="unlink" data-id="' + escapeHtml(d.id) + '">إلغاء الربط</button></td></tr>';
       }).join("") : '<tr><td colspan="6">لا توجد مفاتيح.</td></tr>';
       $("securityEventsBody").innerHTML = events.length ? events.map(e => {
