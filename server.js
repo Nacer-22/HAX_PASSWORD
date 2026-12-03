@@ -18,7 +18,7 @@ const PORT = Number(process.env.PORT || 3000);
 const JWT_SECRET = process.env.JWT_SECRET || "";
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "admin.json");
 const PUBLIC_DIR = path.join(__dirname, "public");
-const HAX_SECURITY_API_URL = String(process.env.HAX_SECURITY_API_URL || "https://haxreseller-production.up.railway.app").replace(/\\/+$/, "");
+const HAX_SECURITY_API_URL = String(process.env.HAX_SECURITY_API_URL || "https://haxreseller-production.up.railway.app").replace(/\/+$/, "");
 const HAX_SITE_PROXY_SECRET = process.env.HAX_SITE_PROXY_SECRET || "";
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "").split(",").map(v => v.trim()).filter(Boolean);
 
