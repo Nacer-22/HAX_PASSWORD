@@ -428,6 +428,20 @@ body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;bac
   <div class="table-wrap"><table class="admin-table"><thead><tr><th>الحدث</th><th>الفاعل</th><th>التفاصيل الآمنة</th><th>الوقت</th></tr></thead><tbody id="securityEventsBody"><tr><td colspan="4">لا توجد أحداث بعد.</td></tr></tbody></table></div>
 
   <div class="divider"></div>
+  <div class="section-heading">🚨 مراقبة الهجمات · ATTACK MONITOR</div>
+  <div class="msg-box" style="line-height:1.9">يعرض هذا السجل المحاولات المشبوهة على الموقع ولوحات الإدارة، بما فيها أدوات CLI والسكربتات ومسارات الفحص وحقن SQL وXSS ومحاولات تجاوز المسارات. تُخفى كلمات المرور والمفاتيح الكاملة وبيانات الجلسات.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+    <button id="refreshAttackLogsBtn" class="btn-submit" type="button" style="flex:1">🔄 تحديث سجل الهجمات</button>
+  </div>
+  <div class="table-wrap"><table class="admin-table"><thead><tr><th>التصنيف</th><th>IP</th><th>الطلب والتفاصيل</th><th>الجهاز / User-Agent</th><th>الوقت</th><th>إجراء</th></tr></thead><tbody id="securityAttacksBody"><tr><td colspan="6">لا توجد محاولات مسجلة.</td></tr></tbody></table></div>
+  <div class="divider"></div>
+  <div class="section-heading">🚫 إدارة الحظر على الموقع ولوحات الإدارة</div>
+  <div class="input-group"><input id="securityManualBanIp" class="input-field" placeholder="عنوان IPv4 أو IPv6" inputmode="text"></div>
+  <div class="input-group"><input id="securityManualBanReason" class="input-field" placeholder="سبب الحظر (اختياري)"></div>
+  <button id="securityManualBanBtn" class="btn-submit" type="button">🚫 حظر عنوان IP</button>
+  <div class="table-wrap"><table class="admin-table"><thead><tr><th>IP</th><th>السبب</th><th>المصدر</th><th>انتهاء الحظر</th><th>إجراء</th></tr></thead><tbody id="securityBansBody"><tr><td colspan="5">لا توجد عناوين محظورة.</td></tr></tbody></table></div>
+
+  <div class="divider"></div>
   <div class="section-heading">💾 النسخ الاحتياطية المشفرة</div>
   <div class="msg-box">تُحفظ النسخ على وحدة Railway الدائمة، مشفرة، ويحتفظ النظام بآخر 30 نسخة. يلزم إعداد BACKUP_ENCRYPTION_KEY لتفعيلها.</div>
   <div class="table-wrap"><table class="admin-table"><thead><tr><th>النسخة</th><th>النوع</th><th>الحجم</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="securityBackupsBody"><tr><td colspan="5">لا توجد نسخ بعد.</td></tr></tbody></table></div>
@@ -469,6 +483,6 @@ body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;bac
 
 
   <script src="config.js?v=20261122-statusfix" defer></script>
-  <script src="app.js?v=20261203-security-center" defer></script>
+  <script src="app.js?v=20261203-attack-monitor" defer></script>
 </body>
 </html>
